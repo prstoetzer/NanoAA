@@ -1794,6 +1794,7 @@ static void settings_screen(void) {
     if (sel < 0) break;
     if (sel == 100) { about_screen(); focus = 16; continue; }
     focus = sel;
+    bool was_changed = changed;
     changed = true;
     switch (sel) {
       case 0: config._reserved[1] = (config._reserved[1] & ~3) | (((config._reserved[1] & 3) + 1) & 3); break;
@@ -1815,7 +1816,15 @@ static void settings_screen(void) {
       case 10: aa_port_set_flip(!aa_port_flip()); break;
       case 11: config._reserved[0] ^= AA_CFG_BOOT_CLASSIC; break;
       case 12: aa_port_cal_reset(); break;
-      case 13: aa_port_enter_dfu(); break;
+      case 13: {
+        aa_item_t *c = &g_it[0];
+        memset(c, 0, sizeof(*c));
+        c->label = "ENTER DFU";
+        c->sub = "power-cycle to leave";
+        if (modal_grid("FIRMWARE UPDATE", "USB DFU bootloader", c, 1, 1, 1, 1, 0, 0) == 0) aa_port_enter_dfu();
+        changed = was_changed;      // nothing new to save
+        break;
+      }
       case 14: aa_port_config_save(); changed = false; break;
     }
   }

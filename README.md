@@ -66,8 +66,9 @@ to any of the seven NanoVNA-D calibration slots.
 **SAVE**: writes the current sweep as a Touchstone .s1p file and a BMP
 screenshot to the microSD card (`AA_<date>_<time>.*`).
 
-**Display**: dark and daylight (high-contrast) themes, large anti-aliased
-fonts, flicker-free partial redraws, battery gauge, HOLD to freeze a sweep.
+**Display**: dark and daylight (high-contrast) themes, large bold fonts
+readable at arm's length, flicker-free partial redraws, battery gauge, HOLD
+to freeze a sweep.
 
 **Speed**: by default only the reflection channel is measured, which roughly
 halves the sweep time compared with a full two-port sweep.
@@ -139,8 +140,9 @@ Files in `build/` (or in the release zip):
 | `NanoAA-H4.dfu` | DfuSe Demo, STM32CubeProgrammer, dfu-util |
 
 Put the H4 in DFU mode by holding the jog switch pushed in while switching
-the power on (the screen stays blank), or from SETTINGS > DFU in NanoAA, or
-CONFIG > DFU in NanoVNA-D. Then connect USB and, for example:
+the power on (the screen stays dark), or with SETTINGS > DFU in NanoAA or
+CONFIG > DFU > RESET AND ENTER DFU in NanoVNA-D. Then connect USB and, for
+example:
 
     dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoAA-H4.bin
 

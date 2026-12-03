@@ -1,0 +1,13 @@
+cal 1 450000000
+model dipole20
+sweep 1
+tap 440 300          # MENU
+tap 240 231          # SETTINGS
+tap 80 150           # THEME -> daylight (changed)
+tap 240 255          # DFU (row 4, col 1)
+snap 63_dfu_confirm
+tap 40 300           # BACK from confirm
+snap 64_settings_after_dfu_cancel
+tap 40 300           # BACK from settings
+sweep 1
+snap 65_after
