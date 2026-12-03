@@ -2484,8 +2484,9 @@ void aa_init(void) {
   if (!load_state()) {
     // first start: 20 m band
     int b = aa_band_match(region(), 14000000, 14350000);
-    const aa_band_t *bp = aa_band_get(region(), b);
-    aa_band_range(bp, true, &st.g_start, &st.g_stop);
+    const aa_band_t *bp = b >= 0 ? aa_band_get(region(), b) : 0;
+    if (bp) aa_band_range(bp, true, &st.g_start, &st.g_stop);
+    else { st.g_start = 13500000; st.g_stop = 14850000; }
     st.last_graph = SCR_SWR;
   }
   st.screen = st.last_graph;
