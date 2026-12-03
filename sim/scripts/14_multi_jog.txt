@@ -1,0 +1,16 @@
+cal 1 450000000
+model fan
+sweep 1
+lever click          # menu
+lever up             # MULTI-BAND
+lever click
+sweep 20
+lever up
+lever up
+lever up
+snap 32_multi_jog_sel
+lever click          # menu opens with OPEN focused
+snap 33_multi_menu
+lever click          # OPEN
+sweep 2
+snap 34_multi_opened

@@ -285,6 +285,10 @@ flash: build/$(PROJECT).bin
 dfu:
 	-@printf "reset dfu\r" >/dev/cu.usbmodem401
 
+# DfuSe container for DfuSe Demo / STM32CubeProgrammer
+dfufile: build/$(PROJECT).bin
+	python3 tools/bin2dfu.py build/$(PROJECT).bin build/$(PROJECT).dfu 0x08000000 $(PROJECT)
+
 TAGS: Makefile
 ifeq ($(TARGET),F303)
 	@etags *.[ch] NANOVNA_STM32_F303/*.[ch] $(shell find ChibiOS/os/hal/ports/STM32/STM32F3xx ChibiOS/os -name \*.\[ch\] -print) 

@@ -176,6 +176,8 @@ void gfx_button(int x, int y, int w, int h, const char *label, const char *sub, 
   if (bw == 1) {
     gfx_fill(x + 1, y + 1, 1, 1, edge); gfx_fill(x + w - 2, y + 1, 1, 1, edge);
     gfx_fill(x + 1, y + h - 2, 1, 1, edge); gfx_fill(x + w - 2, y + h - 2, 1, 1, edge);
+    // inner columns: also erases the second pixel of a previous focus border
+    gfx_fill(x + 1, y + 2, 1, h - 4, face); gfx_fill(x + w - 2, y + 2, 1, h - 4, face);
   }
   int ix = x + bw, iy = y + bw, iw = w - 2 * bw, ih = h - 2 * bw;
   if (bw == 1) { ix++; iw -= 2; }

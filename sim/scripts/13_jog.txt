@@ -1,0 +1,25 @@
+cal 1 450000000
+model dipole20
+sweep 2
+lever click          # push: menu
+lever down
+lever down
+lever down
+lever down
+lever down           # focus walks back from METER to BAND (bottom row)
+snap 24_menu_jog
+lever click          # BAND
+snap 25_band_picker_jog
+lever down
+lever down
+lever click
+sweep 2
+snap 26_band_by_jog
+lever click          # menu again
+lever down
+lever down
+lever down
+lever down           # VIEW
+lever click
+sweep 1
+snap 27_view_by_jog

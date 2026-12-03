@@ -531,18 +531,28 @@ static void tile_freq_axis(void) {
   if (span <= 0.0f) return;
   float step = nice125(span / 5.0f);
   float unit = (frequency1 >= 1.0e9f) ? 1.0e9f : ((frequency1 >= 1.0e6f) ? 1.0e6f : 1.0e3f);
-  int dec = 0;
-  for (float s = step / unit; s < 0.999f && dec < 4; s *= 10.0f) dec++;
+  int dec;
+  char b[16];
+  for (int k = 0; ; k++) {
+    dec = 0;
+    for (float s = step / unit; s < 0.999f && dec < 4; s *= 10.0f) dec++;
+    // widen the grid step until the widest label fits between grid lines
+    aa_fmt_fixed(b, (float)frequency1 / unit, dec);
+    if (k >= 3 || step * (float)PL_W >= (float)(gfx_text_width(FNT_S, b) + 6) * span) break;
+    step = nice125(step * 2.6f);
+  }
   float f = step * (float)(int)((float)frequency0 / step);
   if (f < (float)frequency0) f += step;
-  char b[16];
+  int last_r = -100;
   for (; f <= (float)frequency1 + 0.5f; f += step) {
     int x = f_to_x(f);
     t_vline(x, PL_Y, PL_Y1, aa_col.grid, 0);
     aa_fmt_fixed(b, f / unit, dec);
     int w = gfx_text_width(FNT_S, b);
     int lx = clampi(x - w / 2, PL_X - 6, PL_X1 + 4 - w);
+    if (lx < last_r + 3) continue;      // never let labels run together at the edges
     t_text(lx, PL_Y1 + 4, b, FNT_S, aa_col.axis);
+    last_r = lx + w;
   }
   const char *u = unit >= 1.0e9f ? "GHz" : (unit >= 1.0e6f ? "MHz" : "kHz");
   t_text(GR_W - gfx_text_width(FNT_S, u) - 2, PL_Y1 + 4 + FNT_S->height, u, FNT_S, aa_col.dim);
@@ -1686,6 +1696,7 @@ static void settings_screen(void);
 static void cal_wizard(void);
 static void match_screen(void);
 static void about_screen(void);
+static void bar_action(int b);
 
 static void menu_screen(void) {
   aa_item_t *it = g_it;
@@ -1702,8 +1713,28 @@ static void menu_screen(void) {
   if (!st.data_ok || !IS_GRAPH(st.screen)) { it[3].state = BTN_DISABLED; }
   if (!ref.on && (!st.data_ok || st.screen != SCR_SWR)) it[4].state = BTN_DISABLED;
   if (ref.on) it[4].state = BTN_ON;
-  static const char *const extra[1] = {"ABOUT"};
-  int sel = modal_grid("MENU", AA_NAME " " AA_VERSION, it, 9, 3, 3, 0, extra, 1);
+  // Bottom row: the current screen's own bar actions, so that everything is
+  // reachable with the jog switch alone (push opens this menu).
+  static const char *const ex_graph[5] = {"BAND", "VIEW", "ZOOM-", "ZOOM+", "HOLD"};
+  static const uint8_t     bx_graph[5] = {0, 1, 2, 3, 4};
+  static const char *const ex_meter[4] = {"GRAPH", "FREQ", "STEP", "HOLD"};
+  static const uint8_t     bx_meter[4] = {5, 0, 3, 4};
+  static const char *const ex_multi[5] = {"OPEN", "RESCAN", "BANDS", "GRAPH", "HOLD"};
+  static const uint8_t     bx_multi[5] = {2, 0, 1, 5, 4};
+  static const char *const ex_tdr[5]   = {"GRAPH", "CABLE", "VF", "RANGE", "HOLD"};
+  static const uint8_t     bx_tdr[5]   = {5, 0, 1, 2, 4};
+  const char *const *extra = ex_graph;
+  const uint8_t *bmap = bx_graph;
+  int nextra = 5, focus = 0;
+  if (st.screen == SCR_METER)      { extra = ex_meter; bmap = bx_meter; nextra = 4; }
+  else if (st.screen == SCR_MULTI) { extra = ex_multi; bmap = bx_multi; nextra = 5; if (mb.count) focus = 10; }  // push, push opens the band
+  else if (st.screen == SCR_TDR)   { extra = ex_tdr;   bmap = bx_tdr;   nextra = 5; }
+  int sel = modal_grid("MENU", AA_NAME " " AA_VERSION, it, 9, 3, 3, focus, extra, nextra);
+  if (sel >= 100 && sel < 100 + nextra) {
+    modal_finish();
+    bar_action(bmap[sel - 100]);
+    return;
+  }
   switch (sel) {
     case 0: enter_screen(SCR_METER); break;
     case 1: enter_screen(SCR_MULTI); break;
@@ -1727,7 +1758,6 @@ static void menu_screen(void) {
       modal_finish();
       aa_port_enter_classic();
       return;
-    case 100: about_screen(); break;
     default: break;
   }
   modal_finish();
@@ -1759,8 +1789,10 @@ static void settings_screen(void) {
     it[13].label = "DFU";       aa_cat(sub[13], "firmware update");
     it[14].label = "SAVE";      aa_cat(sub[14], changed ? "unsaved" : "saved");
     if (changed) it[14].state = BTN_ON;
-    int sel = modal_grid("SETTINGS", "saved to flash on exit", it, 15, 3, 5, focus, 0, 0);
+    static const char *const extra[1] = {"ABOUT"};
+    int sel = modal_grid("SETTINGS", "saved to flash on exit", it, 15, 3, 5, focus, extra, 1);
     if (sel < 0) break;
+    if (sel == 100) { about_screen(); focus = 16; continue; }
     focus = sel;
     changed = true;
     switch (sel) {
@@ -2023,7 +2055,7 @@ static void match_screen(void) {
 static void about_screen(void) {
   char b[48], *p;
   gfx_clear(aa_col.bg);
-  modal_title(AA_NAME " " AA_VERSION, "antenna analyzer for NanoVNA-H4");
+  modal_title(AA_NAME " " AA_VERSION, "for NanoVNA-H4");
   int y = SB_H + 10;
   static const char *const lines[] = {
     "Antenna analysis firmware for the NanoVNA-H4.",
@@ -2053,7 +2085,9 @@ static void about_screen(void) {
     if (lastsaveid != NO_SAVE_SLOT) { p = aa_cat(p, ", slot "); *p++ = '0' + lastsaveid; *p = 0; }
   } else aa_cat(p, "none");
   gfx_text_box(12, y, LCD_WIDTH - 24, FNT_S->height, b, FNT_S, aa_col.dim, aa_col.bg, AL_LEFT);
-  message("ABOUT", AA_NAME " " AA_VERSION, "tap to close", 0);
+  gfx_button(3, BAR_Y + 3, BTN_W - 6, BAR_H - 5, "BACK", 0, BTN_FOCUS);
+  aa_event_t ev;
+  do { wait_event(&ev); } while (!(ev.type == AA_EV_TOUCH || (ev.lever & AA_LV_CLICK)));
 }
 
 //==============================================================================
@@ -2155,7 +2189,6 @@ static void meter_tune(int dir) {
 void aa_on_lever(uint16_t status) {
   if (!aa_active) return;
   if (status & AA_LV_CLICK) {
-    if (st.screen == SCR_MULTI) { if (mb.count) { st.last_graph = SCR_SWR; select_band(mb.idx[mb.sel]); enter_screen(SCR_SWR); } return; }
     menu_screen();
     return;
   }

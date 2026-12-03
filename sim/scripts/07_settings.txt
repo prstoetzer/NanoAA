@@ -4,7 +4,9 @@ sweep 1
 tap 440 300
 tap 240 231          # SETTINGS
 snap 60_settings
+tap 120 300          # ABOUT (settings bottom row, x 80..160)
+snap 61_about
+tap 240 160          # close
 tap 40 300           # BACK
 sweep 1
-tap 440 300
-tap 400 300          # ABOUT (extra button 1 at x 80..160)? (index 100 at BTN 1)
+snap 62_after_settings
