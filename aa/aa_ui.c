@@ -83,6 +83,7 @@ static struct {
   uint32_t target;            // trim target (0 = centre of band)
   int      vbat;
   uint32_t vbat_t;
+  float    cursor_f;          // cursor frequency to restore after a range change (0 = none)
 } st;
 
 #define PEND_SAVE  1
@@ -202,7 +203,6 @@ static void graph_set_range(uint32_t start, uint32_t stop) {
   if (stop < start + 200) stop = start + 200;
   st.g_start = start;
   st.g_stop  = stop;
-  st.follow  = 1;
   set_range(start, stop, graph_points());
   save_state();
 }
@@ -217,6 +217,7 @@ static void select_band(int idx) {
   uint32_t s, e;
   aa_band_range(b, st.wide, &s, &e);
   st.target = 0;
+  st.follow = 1;
   graph_set_range(s, e);
 }
 
@@ -255,6 +256,16 @@ static float cursor_freq(void) {
 }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// "a - b unit" with both ends in the unit of b
+static char *fmt_range(char *p, float a, float b, int dec, bool unit) {
+  float u = b >= 1.0e9f ? 1.0e9f : (b >= 1.0e6f ? 1.0e6f : 1.0e3f);
+  p = aa_fmt_fixed(p, a / u, dec);
+  p = aa_cat(p, " - ");
+  p = aa_fmt_fixed(p, b / u, dec);
+  if (unit) p = aa_cat(p, u >= 1.0e9f ? " GHz" : (u >= 1.0e6f ? " MHz" : " kHz"));
+  return p;
+}
 
 // SWR -> y for current scale
 static const float swr_max_tab[4] = {2.0f, 3.0f, 5.0f, 10.0f};
@@ -389,9 +400,7 @@ static void draw_status(void) {
   } else {
     float span = (float)(frequency1 - frequency0);
     int dec = aa_freq_auto_dec(span * 10.0f, (float)frequency1);
-    p = aa_fmt_freq(b, (float)frequency0, dec, false);
-    p = aa_cat(p, " - ");
-    aa_fmt_freq(p, (float)frequency1, dec, true);
+    fmt_range(b, (float)frequency0, (float)frequency1, dec, true);
   }
   gfx_text_box(66, 0, 176, SB_H, b, FNT_S, aa_col.dim, bg, AL_LEFT);
   // points / IF bandwidth
@@ -849,9 +858,7 @@ static void panel_swr(void) {
     aa_fmt_freq(p, bw, bw >= 1.0e6f ? 3 : (bw >= 1.0e5f ? 0 : 1), true);
     gfx_text_box(PL(y, FNT_M->height), b, FNT_M, aa_col.thr, aa_col.bg, AL_LEFT);
     y += FNT_M->height;
-    p = aa_fmt_freq(b, an.bw_lo, dec, false);
-    p = aa_cat(p, " - ");
-    aa_fmt_freq(p, an.bw_hi, dec, false);
+    fmt_range(b, an.bw_lo, an.bw_hi, dec, false);
     gfx_text_box(PL(y, FNT_S->height), b, FNT_S, aa_col.dim, aa_col.bg, AL_LEFT);
     y += FNT_S->height;
   } else {
@@ -1238,10 +1245,7 @@ static void tile_tdr(void) {
     b[0] = '1' + i; b[1] = 0;
     t_text(x + 6, up ? y - 16 : y + 4, b, FNT_S, i == 0 ? aa_col.marker : aa_col.thr);
   }
-  int cx = idx_to_x(st.cursor);
-  (void)cx;
-  int x = dist_to_x(st.cursor * tdr.m_per_bin);
-  tile_cursor_x(x);
+  tile_cursor_x(dist_to_x(st.cursor * tdr.m_per_bin));
 }
 
 static void panel_tdr(void) {
@@ -1313,6 +1317,11 @@ static void process_graph(void) {
   aa_analyze(&an, measured[0], npts, d_start, d_stop, zref(), bw_thr());
   st.data_ok = true;
   if (st.follow && an.min_idx >= 0) st.cursor = an.min_idx;
+  else if (st.cursor_f > 0.0f && d_stop > d_start) {
+    // keep a manually placed cursor at the same frequency after zoom / range change
+    st.cursor = (int16_t)((st.cursor_f - (float)d_start) * (npts - 1) / (float)(d_stop - d_start) + 0.5f);
+    st.cursor_f = 0.0f;
+  }
   st.cursor = clampi(st.cursor, 0, npts - 1);
   st.old_cursor = st.cursor;
   compute_coords();
@@ -1395,7 +1404,7 @@ static void enter_screen(uint8_t s) {
       compute_coords();
     }
   } else if (s == SCR_METER) {
-    if (IS_GRAPH(prev) && st.data_ok) st.meter_f = (uint32_t)cursor_freq();
+    if (IS_GRAPH(prev) && st.data_ok) st.meter_f = ((uint32_t)cursor_freq() + 500) / 1000 * 1000;
     meter_ok = false;
     set_range(st.meter_f, st.meter_f, SWEEP_POINTS_MIN);
   } else if (s == SCR_MULTI) {
@@ -1529,6 +1538,7 @@ static void message(const char *title, const char *l1, const char *l2, uint32_t 
 #define KP_FREQ   0
 #define KP_NUMBER 1
 #define KP_Y      (SB_H + 52)
+static uint32_t kp_hz;            // exact result of the last frequency entry
 static bool keypad(const char *title, uint8_t kind, const char *unit, float *value) {
   char buf[14];
   int len = 0;
@@ -1592,19 +1602,24 @@ static bool keypad(const char *title, uint8_t kind, const char *unit, float *val
     } else if (!strcmp(k, "CANCEL")) {
       return false;
     } else {
-      // unit / OK keys
+      // unit / OK keys: parse as integer part + fraction digits (exact for Hz)
       if (!len) continue;
-      float v = 0.0f, frac = 0.0f, div = 1.0f;
+      uint32_t mult = !strcmp(k, "MHz") ? 1000000u : (!strcmp(k, "kHz") ? 1000u : 1u);
+      uint32_t ip = 0, fp = 0, fdiv = 1;
       bool dot = false;
       for (int i = 0; i < len; i++) {
         if (buf[i] == '.') { dot = true; continue; }
-        if (dot) { div *= 10.0f; frac += (buf[i] - '0') / div; }
-        else v = v * 10.0f + (buf[i] - '0');
+        if (dot) { if (fdiv < 1000000u) { fp = fp * 10 + (buf[i] - '0'); fdiv *= 10; } }
+        else if (ip < 400000000u) ip = ip * 10 + (buf[i] - '0');
       }
-      v += frac;
-      if (!strcmp(k, "MHz")) v *= 1.0e6f;
-      else if (!strcmp(k, "kHz")) v *= 1.0e3f;
-      *value = v;
+      if (kind == KP_FREQ) {
+        uint32_t hz = ip * mult + (uint32_t)((uint64_t)fp * mult / fdiv);
+        if (ip > 4000000000u / mult) hz = 4000000000u;
+        *value = (float)hz;
+        kp_hz = hz;
+      } else {
+        *value = (float)ip + (float)fp / (float)fdiv;
+      }
       return true;
     }
     redraw_val = true;
@@ -1647,14 +1662,20 @@ static void band_picker(void) {
     }
     if (sel < 0) break;
     if (sel < n) { select_band(sel); break; }
-    if (sel == n) { graph_set_range(1800000, 30000000); break; }
+    if (sel == n) { st.follow = 1; graph_set_range(1800000, 30000000); break; }
     // custom
-    float f0, f1;
-    if (keypad("START FREQUENCY", KP_FREQ, 0, &f0) && keypad("STOP FREQUENCY", KP_FREQ, 0, &f1)) {
-      if (f1 < f0) { float t = f0; f0 = f1; f1 = t; }
-      if (f1 - f0 < 1000.0f) f1 = f0 + 1000.0f;
-      graph_set_range((uint32_t)f0, (uint32_t)f1);
-      break;
+    float fv;
+    uint32_t f0, f1;
+    if (keypad("START FREQUENCY", KP_FREQ, 0, &fv)) {
+      f0 = kp_hz;
+      if (keypad("STOP FREQUENCY", KP_FREQ, 0, &fv)) {
+        f1 = kp_hz;
+        if (f1 < f0) { uint32_t t = f0; f0 = f1; f1 = t; }
+        if (f1 - f0 < 1000) f1 = f0 + 1000;
+        st.follow = 1;
+        graph_set_range(f0, f1);
+        break;
+      }
     }
   }
   if (!IS_GRAPH(st.screen)) enter_screen(st.last_graph);
@@ -2141,6 +2162,7 @@ void aa_on_lever(uint16_t status) {
   switch (st.screen) {
     case SCR_METER:
       do {
+        if (!(status & (AA_LV_UP | AA_LV_DOWN))) break;
         meter_tune((status & AA_LV_UP) ? 1 : -1);
         st.dirty |= D_PANEL;
         aa_draw();
@@ -2188,12 +2210,11 @@ static void toggle_hold(void) {
 static void zoom(int dir) {
   uint32_t span = st.g_stop - st.g_start;
   uint32_t c = st.data_ok ? (uint32_t)cursor_freq() : st.g_start + span / 2;
+  if (!st.follow && st.data_ok) st.cursor_f = cursor_freq();
   if (dir > 0) span /= 2; else span = span > AA_F_MAX / 2 ? AA_F_MAX : span * 2;
   if (span < 2000) span = 2000;
   uint32_t s = c > span / 2 + AA_F_MIN ? c - span / 2 : AA_F_MIN;
   graph_set_range(s, s + span);
-  st.follow = 0;
-  if (dir > 0) st.follow = 1;
 }
 
 static void auto_zoom(void) {
@@ -2210,6 +2231,7 @@ static void auto_zoom(void) {
   }
   if (span < 2000) span = 2000;
   uint32_t s = c > span / 2 + AA_F_MIN ? c - span / 2 : AA_F_MIN;
+  st.follow = 1;
   graph_set_range(s, s + span);
 }
 
@@ -2250,7 +2272,7 @@ static void touch_panel_swr(int x, int y) {
   } else if (y < MAIN_Y + 146) {    // tuning hint: set target frequency
     float f;
     if (keypad("TARGET FREQUENCY (0 = band centre)", KP_FREQ, 0, &f)) {
-      st.target = (uint32_t)f;
+      st.target = kp_hz;
       save_state();
     }
     modal_finish();
@@ -2266,8 +2288,8 @@ static void touch_meter(int x, int y) {
     track_press(0, MAIN_Y, LCD_WIDTH, 40, tx, ty);
     if (x > 300) { st.meter_step = (st.meter_step + 1) % 6; st.dirty |= D_PANEL | D_BAR; save_state(); return; }
     float f;
-    if (keypad("METER FREQUENCY", KP_FREQ, 0, &f) && f >= AA_F_MIN && f <= AA_F_MAX) {
-      st.meter_f = (uint32_t)f;
+    if (keypad("METER FREQUENCY", KP_FREQ, 0, &f) && kp_hz >= AA_F_MIN && kp_hz <= AA_F_MAX) {
+      st.meter_f = kp_hz;
       meter_ok = false;
       set_range(st.meter_f, st.meter_f, SWEEP_POINTS_MIN);
       save_state();
