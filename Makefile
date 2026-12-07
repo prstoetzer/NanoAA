@@ -3,9 +3,9 @@
 # NOTE: Can be overridden externally.
 #
 
-#Build target
+#Build target (NanoAA supports the NanoVNA-H4 / STM32F303 only)
 ifeq ($(TARGET),)
-  TARGET = F072
+  TARGET = F303
 endif
 #TARGET=F303
 
@@ -71,7 +71,7 @@ endif
 ##############################################################################
 
 ifeq ($(VERSION),)
-  VERSION="$(shell git describe --tags)"
+  VERSION="NanoAA"
 endif
 
 ##############################################################################
@@ -101,7 +101,7 @@ endif
 
 # Define project name here
 ifeq ($(TARGET),F303)
-  PROJECT = H4
+  PROJECT = NanoAA-H4
 else
   PROJECT = H
 endif
@@ -162,7 +162,8 @@ CSRC = $(STARTUPSRC) \
        fonts/Font7x11b.c \
        fonts/Font11x14.c \
        usbcfg.c \
-       main.c common.c si5351.c tlv320aic3204.c dsp.c plot.c ui.c lcd.c data_storage.c hardware.c vna_math.c
+       main.c common.c si5351.c tlv320aic3204.c dsp.c plot.c ui.c lcd.c data_storage.c hardware.c vna_math.c \
+       aa/aa_core.c aa/aa_fmt.c aa/aa_bands.c aa/aa_gfx.c aa/aa_fonts.c aa/aa_ui.c aa/aa_port_nanovna.c
 
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
@@ -249,7 +250,7 @@ CPPWARN = -Wall -Wextra -Wundef
 
 # List all user C define here, like -D_DEBUG=1
 ifeq ($(TARGET),F303)
- UDEFS = -DARM_MATH_CM4 -DVERSION=\"$(VERSION)\" -DNANOVNA_F303
+ UDEFS = -DARM_MATH_CM4 -DVERSION=\"$(VERSION)\" -DNANOVNA_F303 -D__ANTENNA_ANALYZER__
 else
  UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\" 
 endif

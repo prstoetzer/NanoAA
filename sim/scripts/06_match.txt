@@ -1,0 +1,10 @@
+cal 1 450000000
+model vertical40
+tap 40 300
+tap 48 117           # 40m
+sweep 2
+drag 120 150 150 150 2
+sweep 1
+tap 400 230          # cursor block -> L-match
+snap 50_lmatch
+lever click

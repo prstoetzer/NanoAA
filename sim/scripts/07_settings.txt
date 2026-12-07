@@ -1,0 +1,10 @@
+cal 1 450000000
+model dipole20
+sweep 1
+tap 440 300
+tap 240 231          # SETTINGS
+snap 60_settings
+tap 40 300           # BACK
+sweep 1
+tap 440 300
+tap 400 300          # ABOUT (extra button 1 at x 80..160)? (index 100 at BTN 1)

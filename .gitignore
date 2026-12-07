@@ -1,11 +1,6 @@
-*~
-.DS_Store
-.dep
-build*
-test
-python
-*.py
-*.ipynb
-TAGS
-.emacs-dirvars
-*png
+build/
+sim/sim
+sim/test_core
+sim/out/
+tools/fonts_preview.png
+__pycache__/

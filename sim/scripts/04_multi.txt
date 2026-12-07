@@ -1,0 +1,10 @@
+cal 1 900000000
+model efhw
+sweep 1
+tap 440 300          # MENU
+tap 240 67           # MULTI-BAND
+sweep 16
+snap 30_multiband
+tap 150 150          # select a band column
+sweep 3
+snap 31_multiband_sel

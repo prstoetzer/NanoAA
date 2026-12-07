@@ -1,0 +1,6 @@
+cfg 0 2
+cal 1 450000000
+model fan
+sweep 1
+tap 40 300
+tap 432 239          # HF overview is index 18 (row 3, col 3)

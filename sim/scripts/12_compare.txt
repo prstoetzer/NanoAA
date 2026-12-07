@@ -1,0 +1,5 @@
+cal 1 450000000
+model dipole20
+sweep 2
+tap 440 300          # MENU
+tap 80 149           # COMPARE (row1 col1 -> x 80? index 4 = row1 col1 -> x 240)

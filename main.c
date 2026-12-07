@@ -130,6 +130,9 @@ float measured[2][SWEEP_POINTS_MAX][2];
 // Version text, displayed in Config->Version menu, also send by info command
 const char *info_about[]={
   "Board: " BOARD_NAME,
+#ifdef __ANTENNA_ANALYZER__
+  "NanoAA " AA_VERSION " antenna analyzer UI - GPL-3.0",
+#endif
   "2019-2024 Copyright @DiSlord (based on @edy555 source)",
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
@@ -222,7 +225,11 @@ static void measurementDataSmooth(uint16_t ch_mask){
 }
 #endif
 
+#ifdef __ANTENNA_ANALYZER__
+static THD_WORKING_AREA(waThread1, 2048);
+#else
 static THD_WORKING_AREA(waThread1, 1024);
+#endif
 static THD_FUNCTION(Thread1, arg)
 {
   (void)arg;
@@ -235,6 +242,9 @@ static THD_FUNCTION(Thread1, arg)
  * UI (menu, touch, buttons) and plot initialize
  */
   ui_init();
+#ifdef __ANTENNA_ANALYZER__
+  aa_init();
+#endif
   //Initialize graph plotting
   plot_init();
   while (1) {
@@ -246,6 +256,14 @@ static THD_FUNCTION(Thread1, arg)
     } else {
       __WFI();
     }
+#ifdef __ANTENNA_ANALYZER__
+    // The analyzer consumes completed sweeps right away, before UI or shell
+    // commands can change the frequency range under the data.
+    if (completed && aa_active) {
+      aa_sweep_done();
+      completed = false;
+    }
+#endif
     // Run Shell command in sweep thread
     while (shell_function) {
       shell_function(shell_nargs - 1, &shell_args[1]);
@@ -284,7 +302,7 @@ pause_sweep(void)
   sweep_mode &= ~SWEEP_ENABLE;
 }
 
-static inline void
+void
 resume_sweep(void)
 {
   sweep_mode |= SWEEP_ENABLE;
@@ -1106,11 +1124,20 @@ static uint16_t get_sweep_mask(void){
   }
 #else
   // sweep 2 channels in any case
+#ifdef __ANTENNA_ANALYZER__
+  // the antenna analyzer only needs the reflection channel (twice as fast)
+  if (aa_active && aa_s11_only())
+    ch_mask|= SWEEP_CH0_MEASURE;
+  else
+#endif
   ch_mask|= SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE;
 #endif
 
 #ifdef __VNA_MEASURE_MODULE__
   // For measure calculations need data
+#ifdef __ANTENNA_ANALYZER__
+  if (!aa_active)
+#endif
   ch_mask|= plot_get_measure_channels();
 #endif
 #ifdef __VNA_Z_RENORMALIZATION__
@@ -1221,6 +1248,9 @@ static bool sweep(bool break_on_operation, uint16_t mask)
     st_delay = 0;
     // Display SPI made noise on measurement (can see in CW mode), use reduced update
     if (config._bandwidth >= BANDWIDTH_100){
+#ifdef __ANTENNA_ANALYZER__
+      if (aa_active) {aa_sweep_progress(p_sweep + 1, sweep_points); continue;}
+#endif
       int current_bar =  (p_sweep * WIDTH)/(sweep_points-1);
       if (current_bar - bar_start > 0){
         lcd_fill(OFFSETX+CELLOFFSETX + bar_start, OFFSETY, current_bar - bar_start, 1);
@@ -1605,6 +1635,20 @@ void reset_sweep_frequency(void){
   frequency0 = cal_frequency0;
   frequency1 = cal_frequency1;
   sweep_points = cal_sweep_points;
+  update_frequencies();
+}
+
+void set_sweep_range(freq_t start, freq_t stop, uint16_t points)
+{
+  if (points > SWEEP_POINTS_MAX) points = SWEEP_POINTS_MAX;
+  if (points < SWEEP_POINTS_MIN) points = SWEEP_POINTS_MIN;
+  if (start < FREQUENCY_MIN) start = FREQUENCY_MIN;
+  if (stop  > FREQUENCY_MAX) stop  = FREQUENCY_MAX;
+  if (stop  < start) stop = start;
+  FREQ_STARTSTOP();
+  frequency0   = start;
+  frequency1   = stop;
+  sweep_points = points;
   update_frequencies();
 }
 
@@ -2785,6 +2829,9 @@ VNA_SHELL_FUNCTION(cmd_refresh)
   else if (enable == 1) sweep_mode&=~SWEEP_REMOTE;
   // redraw all on screen
   request_to_redraw(REDRAW_FREQUENCY | REDRAW_CAL_STATUS | REDRAW_AREA | REDRAW_BATTERY);
+#ifdef __ANTENNA_ANALYZER__
+  aa_request_redraw();
+#endif
 }
 
 VNA_SHELL_FUNCTION(cmd_touch)

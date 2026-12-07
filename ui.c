@@ -2560,7 +2560,18 @@ const menuitem_t menu_config[] = {
   { MT_NEXT, 0, NULL, menu_back } // next-> menu_back
 };
 
+#ifdef __ANTENNA_ANALYZER__
+static UI_FUNCTION_CALLBACK(menu_analyzer_cb) {
+  (void)data;
+  ui_mode_normal();
+  aa_enter();
+}
+#endif
+
 const menuitem_t menu_top[] = {
+#ifdef __ANTENNA_ANALYZER__
+  { MT_CALLBACK, 0, "ANALYZER",  menu_analyzer_cb },
+#endif
   { MT_SUBMENU, 0, "DISPLAY",   menu_display },
   { MT_SUBMENU, 0, "MARKER",    menu_marker },
   { MT_SUBMENU, 0, "STIMULUS",  menu_stimulus },
@@ -3730,6 +3741,24 @@ static void ui_process_touch(void) {
 
 void ui_process(void) {
 //if (ui_mode >= UI_END) return; // for safe
+#ifdef __ANTENNA_ANALYZER__
+  if (aa_active) {
+    if (operation_requested & OP_LEVER) {
+      uint16_t status = btn_check();
+      if (status) aa_on_lever(status);
+    }
+    if (operation_requested & OP_TOUCH) {
+      if (touch_check() == EVT_TOUCH_PRESSED) {
+        int x, y;
+        touch_position(&x, &y);
+        aa_on_touch(x, y);
+      }
+    }
+    touch_start_watchdog();
+    operation_requested = OP_NONE;
+    return;
+  }
+#endif
   if (operation_requested&OP_LEVER)
     ui_process_lever();
   if (operation_requested&OP_TOUCH)
@@ -3798,6 +3827,94 @@ static void init_EXT(void) {
   ext_channel_enable(1, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
   ext_channel_enable(2, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
   ext_channel_enable(3, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
+}
+#endif
+
+#ifdef __ANTENNA_ANALYZER__
+#include "aa/aa_port.h"
+//=====================================================================================================
+//                    NanoAA analyzer port: input, brightness, SD card, mode switch
+//=====================================================================================================
+bool aa_port_poll_event(aa_event_t *ev) {
+  uint16_t b = btn_check();
+  if (b) {
+    ev->type = AA_EV_LEVER;
+    ev->lever = b;
+    return true;
+  }
+  if (touch_check() == EVT_TOUCH_PRESSED) {
+    int x, y;
+    touch_position(&x, &y);
+    ev->type = AA_EV_TOUCH;
+    ev->x = x;
+    ev->y = y;
+    return true;
+  }
+  return false;
+}
+
+bool aa_port_touch_held(int16_t *x, int16_t *y) {
+  chThdSleepMilliseconds(20);
+  int status = touch_check();
+  if (status == EVT_TOUCH_RELEASED || status == EVT_TOUCH_NONE)
+    return false;
+  int tx, ty;
+  touch_position(&tx, &ty);
+  *x = tx;
+  *y = ty;
+  return true;
+}
+
+uint16_t aa_port_lever_repeat(void) {
+  return btn_wait_release();
+}
+
+void aa_port_input_done(void) {
+  touch_start_watchdog();
+  operation_requested = OP_NONE;
+}
+
+void aa_port_set_brightness(uint8_t pct) {
+#ifdef __LCD_BRIGHTNESS__
+  config._brightness = pct;
+  lcd_setBrightness(pct);
+#else
+  (void)pct;
+#endif
+}
+
+void aa_port_enter_classic(void) {
+  aa_active = 0;
+  ui_mode = UI_NORMAL;
+  set_area_size(AREA_WIDTH_NORMAL, AREA_HEIGHT_NORMAL);
+  lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
+  request_to_redraw(REDRAW_ALL | REDRAW_PLOT | REDRAW_MARKER);
+  resume_sweep();
+}
+
+int aa_port_sd_save(uint8_t what, char *name, int len) {
+#ifdef __USE_SD_CARD__
+  uint8_t format = what ? fixScreenshotFormat(FMT_BMP_FILE) : FMT_S1P_FILE;
+  char fs_filename[FF_LFN_BUF];
+#if FF_USE_LFN >= 1
+  uint32_t tr = rtc_get_tr_bcd(); // TR read first
+  uint32_t dr = rtc_get_dr_bcd(); // DR read second
+  plot_printf(fs_filename, FF_LFN_BUF, "AA_%06x_%06x.%s", dr, tr, file_opt[format].ext);
+#else
+  plot_printf(fs_filename, FF_LFN_BUF, "%08x.%s", rtc_get_FAT(), file_opt[format].ext);
+#endif
+  plot_printf(name, len, "%s", fs_filename);
+  FRESULT res = ui_create_file(fs_filename);
+  if (res == FR_OK) {
+    res = file_opt[format].save(fs_file, format);
+    f_close(fs_file);
+  }
+  return res == FR_OK ? 0 : -1;
+#else
+  (void)what;
+  plot_printf(name, len, "no SD support");
+  return -1;
+#endif
 }
 #endif
 

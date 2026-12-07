@@ -1,0 +1,14 @@
+cal 1 450000000
+model dipole20
+sweep 2
+tap 440 300          # MENU
+snap 20_menu
+tap 80 67            # METER
+sweep 2
+snap 21_meter
+lever up 3
+sweep 1
+snap 22_meter_tuned
+tap 440 300          # BACK
+sweep 1
+snap 23_back_to_graph

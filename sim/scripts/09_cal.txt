@@ -1,0 +1,15 @@
+cal 0
+model dipole20
+sweep 1
+snap 80_nocal
+tap 370 10           # CAL badge
+snap 81_cal_range
+tap 80 80            # HF
+snap 82_cal_open
+tap 240 198          # MEASURE
+tap 240 198
+tap 240 198
+snap 83_cal_slots
+tap 60 80            # slot 0
+sweep 1
+snap 84_after_cal

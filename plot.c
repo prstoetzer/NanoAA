@@ -54,7 +54,12 @@ typedef struct {
   uint16_t x;
   uint16_t y;
 } index_t;
+#ifdef __ANTENNA_ANALYZER__
+// CPU-only plot cache lives in the F303 CCM RAM to leave main RAM for the analyzer
+static index_t trace_index[TRACE_INDEX_COUNT][SWEEP_POINTS_MAX] __attribute__((section(".ram4_clear")));
+#else
 static index_t trace_index[TRACE_INDEX_COUNT][SWEEP_POINTS_MAX];
+#endif
 
 #if 1
 // All used in plot v > 0
@@ -1725,6 +1730,14 @@ void draw_all(void) {
 #ifdef __USE_BACKUP__
   if (redraw_request & REDRAW_BACKUP)
     update_backup_data();
+#endif
+#ifdef __ANTENNA_ANALYZER__
+  if (aa_active) {
+    // classic plot is idle while the analyzer owns the screen
+    redraw_request = 0;
+    aa_draw();
+    return;
+  }
 #endif
   if (redraw_request & REDRAW_PLOT) plot_into_index();
   if (area_width == 0) {redraw_request = 0; return;}

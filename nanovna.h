@@ -83,7 +83,11 @@
 #define __USE_DSP__
 #endif
 // Add measure module option (allow made some measure calculations on data)
+// NanoAA: disabled to make room for the analyzer UI, which provides L-match,
+// resonance search and cable (TDR) tools of its own.
+#ifndef __ANTENNA_ANALYZER__
 #define __VNA_MEASURE_MODULE__
+#endif
 // Add Z normalization feature
 //#define __VNA_Z_RENORMALIZATION__
 
@@ -94,10 +98,12 @@
 #ifdef __USE_SD_CARD__
 // Allow run commands from SD card (config.ini in root)
 #define __SD_CARD_LOAD__
+#ifndef __ANTENNA_ANALYZER__
 // Allow screenshots in TIFF format
 #define __SD_CARD_DUMP_TIFF__
 // Allow dump firmware to SD card
 #define __SD_CARD_DUMP_FIRMWARE__
+#endif
 // Enable SD card file browser, and allow load files from it
 #define __SD_FILE_BROWSER__
 #endif
@@ -345,8 +351,11 @@ inline void delayMicroseconds(uint32_t us) {_delay_8t(us*STM32_CORE_CLOCK/8);}
 inline void delayMilliseconds(uint32_t ms) {_delay_8t(ms*125*STM32_CORE_CLOCK);}
 
 void pause_sweep(void);
+void resume_sweep(void);
 void toggle_sweep(void);
 int  load_properties(uint32_t id);
+// Set start/stop/points in one step (used by the NanoAA analyzer UI)
+void set_sweep_range(freq_t start, freq_t stop, uint16_t points);
 
 #ifdef __USE_BACKUP__
 void update_backup_data(void);
@@ -1436,4 +1445,11 @@ int plot_printf(char *str, int, const char *fmt, ...);
 #define STR1(x)  #x
 #define define_to_STR(x)  STR1(x)
 #define SWAP(type, x, y) {type t = x; x=y; y=t;}
+
+/*
+ * NanoAA antenna analyzer UI (aa/)
+ */
+#ifdef __ANTENNA_ANALYZER__
+#include "aa/aa.h"
+#endif
 /*EOF*/

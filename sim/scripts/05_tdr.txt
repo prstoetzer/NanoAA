@@ -1,0 +1,16 @@
+cal 1 900000000
+model cable_open
+sweep 1
+tap 440 300          # MENU
+tap 400 67           # CABLE
+sweep 2
+snap 40_tdr_open
+tap 200 300          # RANGE -> next (50 m)
+sweep 2
+snap 41_tdr_range50
+model cable_short
+sweep 2
+snap 42_tdr_short
+tap 40 300           # CABLE picker
+snap 43_cable_picker
+tap 40 300           # BACK

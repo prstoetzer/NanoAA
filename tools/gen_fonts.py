@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""
+NanoAA font generator.
+
+Renders bitmap fonts for the NanoAA firmware from DejaVu Sans Condensed Bold
+(Bitstream Vera / DejaVu license, free to embed and modify) using FreeType's
+monochrome (hinted) rasterizer, and writes aa/aa_fonts.c.
+
+Glyph storage: every glyph is a bitmap exactly as wide as its advance and as
+tall as the font cell. Rows are packed MSB-first, ceil(w/8) bytes per row.
+
+Special character codes (shared by all fonts, see aa_gfx.h):
+  0x10 up arrow   0x11 down arrow  0x12 plus-minus  0x13 check mark
+  0x14 mid dot    0x15 en dash     0x16 Gamma       0x17 Delta
+  0x18 phi        0x19 infinity    0x1A left arrow  0x1B right arrow
+  0x1C pi         0x1D micro       0x1E Ohm         0x1F degree
+
+Usage: gen_fonts.py [font.ttf] > ../aa/aa_fonts.c   (also writes fonts_preview.png)
+"""
+import sys
+from PIL import Image, ImageDraw, ImageFont
+
+TTF = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"
+
+SPECIAL = {
+    0x10: "↑", 0x11: "↓", 0x12: "±", 0x13: None,      # None = custom check mark
+    0x14: "·", 0x15: "–", 0x16: "Γ", 0x17: "Δ",
+    0x18: "φ", 0x19: "∞", 0x1A: "←", 0x1B: "→",
+    0x1C: "π", 0x1D: "µ", 0x1E: "Ω", 0x1F: "°",
+}
+
+def char_for(code):
+    if code in SPECIAL:
+        return SPECIAL[code]
+    return chr(code)
+
+def render_glyph(font, ch, size_px):
+    """Return (ink image 'L' of the hinted mono glyph, advance, bbox relative to origin)."""
+    W = size_px * 4
+    H = size_px * 3
+    img = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(img)
+    d.fontmode = "1"
+    ox, oy = size_px, size_px  # origin (left, baseline-ish top)
+    d.text((ox, oy), ch, fill=255, font=font)
+    adv = int(round(font.getlength(ch)))
+    return img, adv, (ox, oy)
+
+def check_mark(height, width):
+    img = Image.new("L", (width, height), 0)
+    d = ImageDraw.Draw(img)
+    t = max(2, height // 7)
+    # two strokes
+    x0, y0 = int(width * 0.12), int(height * 0.55)
+    x1, y1 = int(width * 0.40), int(height * 0.80)
+    x2, y2 = int(width * 0.90), int(height * 0.22)
+    d.line([(x0, y0), (x1, y1), (x2, y2)], fill=255, width=t)
+    return img
+
+def build_font(name, size_px, codes, tabular_digits=True, spacing=0, min_space=None, ref=None):
+    font = ImageFont.truetype(TTF, size_px)
+    glyphs = {}
+    top = 10**9
+    bottom = -10**9
+    raw = {}
+    for c in codes:
+        ch = char_for(c)
+        if ch is None:
+            continue
+        img, adv, (ox, oy) = render_glyph(font, ch, size_px)
+        bbox = img.getbbox()
+        raw[c] = (img, adv, ox, oy, bbox)
+        if bbox and (ref is None or c in ref):
+            top = min(top, bbox[1] - oy)
+            bottom = max(bottom, bbox[3] - oy)
+    # Use digits/caps extents primarily; keep full extents to avoid clipping
+    height = bottom - top
+    digit_adv = max(raw[c][1] for c in range(0x30, 0x3A) if c in raw) if tabular_digits else None
+    for c in codes:
+        if c not in raw and char_for(c) is not None:
+            continue
+        if char_for(c) is None:  # custom check mark
+            w = int(round(height * 0.75))
+            g = check_mark(height, w)
+            glyphs[c] = (w, g)
+            continue
+        img, adv, ox, oy, bbox = raw[c]
+        if c == 0x20 and min_space:
+            adv = max(adv, min_space)
+        if bbox is None:
+            w = adv
+            g = Image.new("L", (max(w, 1), height), 0)
+            glyphs[c] = (w, g)
+            continue
+        ink_l = bbox[0] - ox
+        ink_r = bbox[2] - ox
+        left = min(0, ink_l)
+        right = max(adv, ink_r)
+        w = right - left + spacing
+        if tabular_digits and 0x30 <= c <= 0x39:
+            # center digit ink inside a fixed advance
+            w = digit_adv + spacing
+            ink_w = ink_r - ink_l
+            left = ink_l - (digit_adv - ink_w) // 2
+        g = img.crop((ox + left, oy + top, ox + left + w, oy + top + height))
+        glyphs[c] = (w, g)
+    return {"name": name, "height": height, "glyphs": glyphs, "first": min(codes), "last": max(codes)}
+
+def pack(fontdef):
+    out_bits = []
+    offsets = []
+    widths = []
+    H = fontdef["height"]
+    for c in range(fontdef["first"], fontdef["last"] + 1):
+        if c not in fontdef["glyphs"]:
+            offsets.append(len(out_bits))
+            widths.append(0)
+            continue
+        w, g = fontdef["glyphs"][c]
+        offsets.append(len(out_bits))
+        widths.append(w)
+        bpr = (w + 7) // 8
+        px = g.load()
+        for y in range(H):
+            for b in range(bpr):
+                v = 0
+                for bit in range(8):
+                    x = b * 8 + bit
+                    if x < w and px[x, y] > 127:
+                        v |= 0x80 >> bit
+                out_bits.append(v)
+    return offsets, widths, out_bits
+
+def emit(fonts):
+    print("/*")
+    print(" * NanoAA bitmap fonts - GENERATED by tools/gen_fonts.py, do not edit.")
+    print(" * Glyphs rendered from DejaVu Sans Condensed Bold.")
+    print(" * DejaVu fonts: Bitstream Vera license + public domain changes (see fonts/DEJAVU-LICENSE.txt).")
+    print(" */")
+    print('#include "aa_gfx.h"')
+    print()
+    total = 0
+    for f in fonts:
+        offs, widths, bits = pack(f)
+        n = f["name"]
+        total += len(bits) + 2 * len(offs) + len(widths)
+        print(f"// {n}: height {f['height']} px, chars 0x{f['first']:02X}-0x{f['last']:02X}, {len(bits)} bytes")
+        print(f"static const uint8_t {n}_bits[] = {{")
+        for i in range(0, len(bits), 16):
+            print("  " + ", ".join(f"0x{b:02X}" for b in bits[i:i+16]) + ",")
+        print("};")
+        print(f"static const uint16_t {n}_offs[] = {{")
+        for i in range(0, len(offs), 12):
+            print("  " + ", ".join(str(o) for o in offs[i:i+12]) + ",")
+        print("};")
+        print(f"static const uint8_t {n}_width[] = {{")
+        for i in range(0, len(widths), 16):
+            print("  " + ", ".join(str(o) for o in widths[i:i+16]) + ",")
+        print("};")
+        print(f"const aa_font_t {n} = {{ {f['height']}, 0x{f['first']:02X}, 0x{f['last']:02X}, {n}_offs, {n}_width, {n}_bits }};")
+        print()
+    print(f"// total font data ~{total} bytes")
+    return total
+
+def preview(fonts, path):
+    W = 960
+    rows = []
+    for f in fonts:
+        H = f["height"]
+        line = Image.new("L", (W, H + 4), 0)
+        x = 2
+        y = 2
+        for c in range(f["first"], f["last"] + 1):
+            if c not in f["glyphs"]:
+                continue
+            w, g = f["glyphs"][c]
+            if x + w >= W:
+                rows.append(line)
+                line = Image.new("L", (W, H + 4), 0)
+                x = 2
+            line.paste(g, (x, y))
+            x += w + 1
+        rows.append(line)
+    total_h = sum(r.height for r in rows)
+    img = Image.new("L", (W, total_h), 40)
+    y = 0
+    for r in rows:
+        img.paste(r, (0, y)); y += r.height
+    img = img.resize((W * 2, total_h * 2), Image.NEAREST)
+    img.save(path)
+
+if __name__ == "__main__":
+    full = list(range(0x10, 0x7F))
+    nums = [0x19, 0x20, 0x2B, 0x2D, 0x2E, 0x3A] + list(range(0x30, 0x3A))
+    large = [0x19] + [ord(c) for c in " %+-./0123456789:?ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+    large_ref = [ord(c) for c in "0123456789ABCDEFGHIKLMNOPRSTUVWXYZ%"]
+    fonts = [
+        build_font("aa_font_s",  12, full),
+        build_font("aa_font_m",  16, full),
+        build_font("aa_font_l",  30, large, ref=large_ref),
+        build_font("aa_font_xl", 58, nums),
+    ]
+    # Fill gaps in L/XL ranges as empty glyphs
+    fonts[2]["first"], fonts[2]["last"] = 0x19, 0x5A
+    fonts[3]["first"], fonts[3]["last"] = 0x19, 0x3A
+    emit(fonts)
+    preview(fonts, "fonts_preview.png")

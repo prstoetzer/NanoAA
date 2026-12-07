@@ -1,0 +1,17 @@
+# Basic graph views on a 20 m dipole with 15 m of RG-58
+cal 1 450000000
+model dipole20
+sweep 2
+snap 01_swr
+tap 120 300          # VIEW -> R/X
+sweep 1
+snap 02_rx
+tap 120 300          # VIEW -> SMITH
+sweep 1
+snap 03_smith
+tap 120 300          # VIEW -> SWR
+sweep 1
+drag 100 150 250 150 6
+snap 04_swr_cursor
+lever down 5
+snap 05_swr_lever

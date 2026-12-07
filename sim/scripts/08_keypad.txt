@@ -1,0 +1,16 @@
+cal 1 450000000
+model vertical40
+sweep 1
+tap 40 300           # BAND
+tap 432 239          # CUSTOM
+tap 60 100           # 7
+tap 180 290          # .
+tap 60 290           # 0
+snap 70_keypad
+tap 420 165          # MHz
+tap 60 100           # 7
+tap 180 290          # .
+tap 300 100          # 9
+tap 420 165          # MHz
+sweep 2
+snap 71_custom_range

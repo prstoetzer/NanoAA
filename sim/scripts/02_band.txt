@@ -1,0 +1,20 @@
+# Band picker, then a 40 m quarter-wave vertical
+cal 1 450000000
+model vertical40
+sweep 1
+tap 40 300           # BAND
+snap 10_band_picker
+tap 48 117           # 40m
+sweep 2
+snap 11_vertical40_swr
+tap 70 150           # tap the y-axis to cycle SWR scale -> 1-10
+sweep 1
+snap 12_scale_10
+tap 70 150
+tap 70 150
+tap 70 150           # back to 1-5 after 4 more taps
+tap 70 150
+sweep 1
+tap 400 100          # tap 2:1 BW -> auto zoom
+sweep 2
+snap 13_autozoom

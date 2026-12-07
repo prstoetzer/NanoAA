@@ -1,0 +1,11 @@
+cfg 0 2
+cal 1 450000000
+model fan
+sweep 1
+tap 40 300
+tap 336 239          # HF
+sweep 2
+snap 90_daylight_hf
+tap 120 300
+sweep 1
+snap 91_daylight_rx
