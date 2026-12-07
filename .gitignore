@@ -5,3 +5,4 @@ sim/out/
 tools/fonts_preview.png
 __pycache__/
 dist/
+.dep/
